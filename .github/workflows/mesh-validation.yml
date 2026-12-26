@@ -1,0 +1,54 @@
+name: Accelerate mesh validation
+on:
+  push:
+    branches: [test/accelerate-4678-mesh]
+permissions:
+  contents: read
+concurrency:
+  group: mesh-validation-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  TESTING_MOCKED_DATALOADERS: "1"
+  OMP_NUM_THREADS: "1"
+  HF_HUB_DISABLE_IMPLICIT_TOKEN: "1"
+jobs:
+  cpu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [mesh, repository]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.11"
+      - name: Install CPU dependencies
+        run: |
+          python -m pip install torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -e '.[test_prod]' 'pytest<9' pytest-timeout
+      - name: Install suite dependencies
+        if: matrix.suite == 'repository'
+        run: python -m pip install -e '.[testing,test_trackers]' 'torch==2.11.0' 'torchvision==0.26.0' 'pytest<9' importlib_metadata
+      - name: Run four-process regression
+        if: matrix.suite == 'mesh'
+        run: python -m pytest -v tests/test_metrics.py::MeshGatherForMetricsTester --timeout=180 --junitxml=result.xml
+      - name: Run repository tests
+        if: matrix.suite == 'repository'
+        run: python -m pytest -v tests --timeout=240 --continue-on-collection-errors --tb=short --junitxml=result.xml
+      - name: Summarize test outcomes
+        if: always()
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          if not Path("result.xml").exists():
+              print("No test report produced. Check setup and runner logs.")
+          else:
+              for suite in ET.parse("result.xml").iter("testsuite"):
+                  for key in ("tests", "failures", "errors", "skipped", "time"):
+                      print(f"- {key}: {suite.get(key)}")
+          PY
