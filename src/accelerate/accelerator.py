@@ -3045,7 +3045,8 @@ class Accelerator:
             return _group_from_mesh(mesh[dp_dims[0]])
         if len(dp_dims) > 1:
             try:
-                combined = mesh[dp_dims]
+                # The flattened alias is addressable even when only the original axes appear in mesh_dim_names.
+                combined = mesh["dp"]
             except Exception as e:
                 raise ValueError(
                     "Could not resolve a data-parallel group from device mesh dimensions "

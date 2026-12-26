@@ -16,7 +16,7 @@ import torch
 from torch.distributed.device_mesh import init_device_mesh
 from torch.utils.data import DataLoader, TensorDataset
 
-from accelerate import Accelerator
+from accelerate import Accelerator, ParallelismConfig
 
 
 def _build_mesh():
@@ -71,6 +71,10 @@ def main():
         raise AssertionError("invalid scope should raise")
     except ValueError:
         pass
+
+    accelerator.state.device_mesh = ParallelismConfig(dp_replicate_size=2, dp_shard_size=2).build_device_mesh("cpu")
+    ranks = accelerator.gather_for_metrics(torch.tensor([accelerator.process_index]), scope="data_parallel")
+    torch.testing.assert_close(ranks, torch.arange(4))
 
     accelerator.state.device_mesh = None
     try:
